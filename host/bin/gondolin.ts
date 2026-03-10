@@ -267,6 +267,9 @@ function bashUsage() {
   console.log(
     "  --allow-host HOST               Allow HTTP requests to host (can repeat)",
   );
+  console.log(
+    "  --allow-internal-host HOST      Allow host to resolve to internal/private IP ranges (can repeat)",
+  );
   console.log("  --host-secret NAME@HOST[,HOST...][=VALUE]");
   console.log(
     "                                  Add secret for specified hosts",
@@ -411,6 +414,9 @@ function execUsage() {
   console.log();
   console.log("Network Options (VM mode only):");
   console.log("  --allow-host HOST               Allow HTTP requests to host");
+  console.log(
+    "  --allow-internal-host HOST      Allow host to resolve to internal/private IP ranges",
+  );
   console.log("  --host-secret NAME@HOST[,HOST...][=VALUE]");
   console.log(
     "                                  Add secret for specified hosts",
@@ -474,6 +480,7 @@ type CommonOptions = {
   mounts: MountSpec[];
   memoryMounts: string[];
   allowedHosts: string[];
+  allowedInternalHosts: string[];
   secrets: SecretSpec[];
 
   /** image selector (asset dir, build id, or name:tag) */
@@ -807,7 +814,11 @@ function buildVmOptions(common: CommonOptions) {
   let httpHooks;
   let env: Record<string, string> | undefined;
 
-  if (common.allowedHosts.length > 0 || common.secrets.length > 0) {
+  if (
+    common.allowedHosts.length > 0 ||
+    common.allowedInternalHosts.length > 0 ||
+    common.secrets.length > 0
+  ) {
     const secrets: Record<string, { hosts: string[]; value: string }> = {};
     for (const secret of common.secrets) {
       secrets[secret.name] = { hosts: secret.hosts, value: secret.value };
@@ -815,6 +826,7 @@ function buildVmOptions(common: CommonOptions) {
 
     const result = createHttpHooks({
       allowedHosts: common.allowedHosts,
+      allowedInternalHosts: common.allowedInternalHosts,
       secrets,
     });
     httpHooks = result.httpHooks;
@@ -958,6 +970,7 @@ function parseExecArgs(argv: string[]): ExecArgs {
       mounts: [],
       memoryMounts: [],
       allowedHosts: [],
+      allowedInternalHosts: [],
       secrets: [],
       dnsTrustedServers: [],
       tcpHostMappings: {},
@@ -1021,6 +1034,12 @@ function parseExecArgs(argv: string[]): ExecArgs {
         const host = optionArgs[++i];
         if (!host) fail("--allow-host requires a host argument");
         args.common.allowedHosts.push(host);
+        return i;
+      }
+      case "--allow-internal-host": {
+        const host = optionArgs[++i];
+        if (!host) fail("--allow-internal-host requires a host argument");
+        args.common.allowedInternalHosts.push(host);
         return i;
       }
       case "--host-secret": {
@@ -1386,6 +1405,7 @@ function parseBashArgs(argv: string[]): BashArgs {
     mounts: [],
     memoryMounts: [],
     allowedHosts: [],
+    allowedInternalHosts: [],
     secrets: [],
     dnsTrustedServers: [],
     tcpHostMappings: {},
@@ -1469,6 +1489,15 @@ function parseBashArgs(argv: string[]): BashArgs {
           process.exit(1);
         }
         args.allowedHosts.push(host);
+        break;
+      }
+      case "--allow-internal-host": {
+        const host = argv[++i];
+        if (!host) {
+          console.error("--allow-internal-host requires a host argument");
+          process.exit(1);
+        }
+        args.allowedInternalHosts.push(host);
         break;
       }
       case "--host-secret": {

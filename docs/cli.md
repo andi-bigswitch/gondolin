@@ -84,6 +84,11 @@ without exposing them inside the VM (for HTTP/TLS-mediated flows).
   - May be repeated
   - `HOST_PATTERN` supports `*` wildcards (for example `*.github.com`)
 
+- `--allow-internal-host HOST_PATTERN`
+  - Permit matching hosts to resolve/connect to internal/private IP ranges
+  - May be repeated
+  - Useful for internal corp endpoints (for example `ai-proxy.infra.corp.arista.io`)
+
 - `--host-secret NAME@HOST[,HOST...][=VALUE]`
   - Make a secret available inside the VM as an environment variable named `NAME`
   - The VM only sees a random placeholder value; the host replaces that
@@ -125,6 +130,12 @@ Examples:
 ```bash
 # Allow GitHub API calls
 gondolin exec --allow-host api.github.com -- curl -sS https://api.github.com/rate_limit
+
+# Allow an internal corp service that resolves to private addresses
+gondolin exec \
+  --allow-host ai-proxy.infra.corp.arista.io \
+  --allow-internal-host ai-proxy.infra.corp.arista.io \
+  -- curl -sS https://ai-proxy.infra.corp.arista.io/v1/models
 
 # Secret injection (reads the real value from $GITHUB_TOKEN on the host)
 # Inside the VM, $GITHUB_TOKEN is a placeholder that only works for api.github.com
