@@ -19,4 +19,5 @@ test("cli: gondolin exec --help documents internal-host flag", () => {
 
   assert.equal(result.status, 0);
   assert.match(result.stdout ?? "", /--allow-internal-host/);
+  assert.match(result.stdout ?? "", /--stdin/);
 });

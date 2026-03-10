@@ -386,6 +386,13 @@ stdout/stderr, and exits with the command's exit code:
 gondolin exec [options] -- COMMAND [ARGS...]
 ```
 
+When you need duplex stdio (for example `stream-json` protocols), add
+`--stdin` to pass host stdin to the command and stream stdout/stderr live:
+
+```bash
+gondolin exec --stdin -- /bin/cat
+```
+
 Examples:
 
 ```bash

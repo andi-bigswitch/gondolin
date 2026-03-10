@@ -60,6 +60,7 @@ type ExecArgs = {
   sock?: string;
   commands: Command[];
   common: CommonOptions;
+  stdinPassthrough: boolean;
 };
 
 function getDefaultInteractiveShellCommand(): string[] {
@@ -397,6 +398,9 @@ function execUsage() {
   console.log();
   console.log("Use -- to pass a command and its arguments directly.");
   console.log("Arguments apply to the most recent --cmd.");
+  console.log(
+    "  --stdin                          Pass host stdin to one VM-mode command with live stdout/stderr",
+  );
   console.log();
   console.log("VFS Options (VM mode only):");
   console.log(
@@ -966,6 +970,7 @@ function buildVmOptions(common: CommonOptions) {
 function parseExecArgs(argv: string[]): ExecArgs {
   const args: ExecArgs = {
     commands: [],
+    stdinPassthrough: false,
     common: {
       mounts: [],
       memoryMounts: [],
@@ -1123,6 +1128,16 @@ function parseExecArgs(argv: string[]): ExecArgs {
     return -1; // Not a common option
   };
 
+  const validateParsedArgs = (): ExecArgs => {
+    if (args.stdinPassthrough && args.sock) {
+      fail("--stdin is only supported in VM mode (without --sock)");
+    }
+    if (args.stdinPassthrough && args.commands.length !== 1) {
+      fail("--stdin requires exactly one command");
+    }
+    return args;
+  };
+
   const separatorIndex = argv.indexOf("--");
   if (separatorIndex !== -1) {
     const optionArgs = argv.slice(0, separatorIndex);
@@ -1151,6 +1166,9 @@ function parseExecArgs(argv: string[]): ExecArgs {
         case "--sock":
           args.sock = optionArgs[++i];
           break;
+        case "--stdin":
+          args.stdinPassthrough = true;
+          break;
         case "--env":
           current.env.push(optionArgs[++i]);
           break;
@@ -1169,7 +1187,7 @@ function parseExecArgs(argv: string[]): ExecArgs {
       }
     }
 
-    return args;
+    return validateParsedArgs();
   }
 
   const requireCurrent = (flag: string): Command => {
@@ -1190,6 +1208,9 @@ function parseExecArgs(argv: string[]): ExecArgs {
     switch (arg) {
       case "--sock":
         args.sock = argv[++i];
+        break;
+      case "--stdin":
+        args.stdinPassthrough = true;
         break;
       case "--cmd":
         current = { cmd: argv[++i], argv: [], env: [], id: nextId++ };
@@ -1223,7 +1244,7 @@ function parseExecArgs(argv: string[]): ExecArgs {
         fail(`Unknown argument: ${arg}`);
     }
   }
-  return args;
+  return validateParsedArgs();
 }
 
 function buildCommandPayload(command: Command) {
@@ -1254,14 +1275,15 @@ async function runExecVm(args: ExecArgs) {
       ...vmOptions,
     });
 
-    for (const command of args.commands) {
+    if (args.stdinPassthrough) {
+      const command = args.commands[0]!;
       const result = await vm.exec([command.cmd, ...command.argv], {
         env: command.env.length > 0 ? command.env : undefined,
         cwd: command.cwd,
+        stdin: process.stdin as NodeJS.ReadStream,
+        stdout: "inherit",
+        stderr: "inherit",
       });
-
-      process.stdout.write(result.stdout);
-      process.stderr.write(result.stderr);
 
       if (result.signal !== undefined) {
         process.stderr.write(`process exited due to signal ${result.signal}\n`);
@@ -1269,6 +1291,24 @@ async function runExecVm(args: ExecArgs) {
 
       if (result.exitCode !== 0 && exitCode === 0) {
         exitCode = result.exitCode;
+      }
+    } else {
+      for (const command of args.commands) {
+        const result = await vm.exec([command.cmd, ...command.argv], {
+          env: command.env.length > 0 ? command.env : undefined,
+          cwd: command.cwd,
+        });
+
+        process.stdout.write(result.stdout);
+        process.stderr.write(result.stderr);
+
+        if (result.signal !== undefined) {
+          process.stderr.write(`process exited due to signal ${result.signal}\n`);
+        }
+
+        if (result.exitCode !== 0 && exitCode === 0) {
+          exitCode = result.exitCode;
+        }
       }
     }
   } catch (err) {
